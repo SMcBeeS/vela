@@ -31,6 +31,14 @@ cd vela
 
 Open [`index.html`](index.html) in a modern browser with the file tree intact. All assets are bundled, so the app runs offline without installing packages or building anything.
 
+In Codex Cloud, managed Chromium blocks direct `file://` access. From the repository root, start a local HTTP server:
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:8000/` in Chromium.
+
 Saved titles, progress, and profile preferences stay in the current browser under `vela.demo.1` in `localStorage`. The live demo and a local copy have separate histories. If storage is unavailable, changes last for the current session.
 
 ## Project layout
