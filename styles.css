@@ -103,6 +103,8 @@ button:disabled {
 .icon:hover {
   background: #ffffff24;
 }
+
+/* Navigation */
 header {
   display: flex;
   align-items: center;
@@ -212,6 +214,8 @@ nav a[aria-current]:after {
 .avatar.interstellar img {
   object-position: 95% 10%;
 }
+
+/* Featured carousel */
 .hero {
   position: relative;
   isolation: isolate;
@@ -446,6 +450,8 @@ nav a[aria-current]:after {
   background: var(--red);
   width: 26px;
 }
+
+/* Home shelves and cards */
 .shelves {
   position: relative;
   margin-top: -0.6vw;
@@ -696,6 +702,7 @@ em {
   color: var(--muted);
 }
 
+/* Search, categories and My List */
 .page {
   padding: calc(var(--nav) + 35px) var(--gutter) 80px;
 }
@@ -765,6 +772,8 @@ select {
 .empty p {
   margin: 12px auto 26px;
 }
+
+/* Action menus */
 .popup {
   position: fixed;
   z-index: 15;
@@ -804,6 +813,8 @@ select {
   color: var(--muted);
   margin-bottom: 2px;
 }
+
+/* Details and profile dialogs */
 dialog {
   padding: 0;
   border: 0;
@@ -950,6 +961,8 @@ dialog::backdrop {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* Simulated player */
 #viewer {
   position: fixed;
   inset: 0;
@@ -1034,6 +1047,8 @@ input[type='range'] {
   border-radius: 6px;
   background: linear-gradient(to right, var(--red) var(--done), #ffffff68 var(--done));
 }
+
+/* Responsive layouts */
 @media (max-width: 1100px) {
   :root {
     --gutter: 4vw;
