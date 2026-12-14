@@ -1,26 +1,55 @@
-# Vela
+<h1 align="center"><img src="assets/vela.svg" width="35" alt=""> Vela</h1>
 
-Open **index.html** in a modern browser. Keep the assets folder and source files together. No installation, accounts or network access are needed.
+<p align="center">A responsive streaming interface prototype for movies, TV shows, and anime, built with vanilla JavaScript.</p>
 
-## Using the demo
+<p align="center">
+  <strong><a href="https://vela-phi-five.vercel.app/">▶ Live Demo</a></strong>
+  &nbsp; · &nbsp;
+  <a href="docs/screenshots/mobile-details.png">Mobile view</a>
+</p>
 
-- Browse the featured titles with the arrow buttons or dots. On a phone, swipe the banner.
-- Open **Movies**, **TV Shows** or **Anime** to filter by genre and sort by rating, year or title. Press **/** to search.
-- Select a poster to view details, save a title or pick an episode. Use the three-dot menu on a Continue Watching card to remove it from the row.
-- The player preview uses still artwork and a simulated clock. Space toggles play and pause. The arrow keys seek ten seconds. Escape closes a dialog.
-- My List, viewing progress and profile changes are kept in local browser storage when available. Moving the app to another path or browser may start a new session.
+[![Vela on desktop with Dune: Part Two featured above Continue Watching and Trending Now](docs/screenshots/home.png)](https://vela-phi-five.vercel.app/)
 
-## Source files
+## Try it
 
-- `index.html` contains the application shell.
-- `styles.css` defines the layouts and responsive breakpoints.
-- `catalog.js` contains the 30 sample titles and curated collections. Ratings, seasons, episode counts, runtimes and notifications are illustrative. Some long-running shows have partial episode lists.
-- `app.js` handles navigation, local state and rendering. The player simulates its controls without video or audio. No backend or streaming integration is included.
-- `icons.js` contains selected Lucide paths.
+Press <kbd>/</kbd> and search for `shogun`. Open **Shōgun**, save it to **My List**, and choose an episode. Skip ahead, close the player, and refresh the page to pick up where you left off in **Continue Watching**.
+
+- **Browse** 30 sample titles across Movies, TV Shows, and Anime. Swipe the featured banner on a phone or use the arrow buttons on desktop.
+- **Find a title** by name or genre. Filter a collection by genre and sort by rating, release year, or title.
+- **Try the player** with <kbd>Space</kbd> to pause, <kbd>←</kbd> and <kbd>→</kbd> to seek ten seconds, and <kbd>Esc</kbd> to close.
+
+Vela runs as a static site. The player uses still artwork and a simulated clock. There is no video stream, account system, or backend. Ratings, runtimes, episode lists, and notifications are sample data. Some shows include only a selection of seasons.
+
+## Run locally
+
+[Download the ZIP](https://github.com/SMcBeeS/vela/archive/refs/heads/main.zip) and extract it, or clone the repository.
+
+```sh
+git clone https://github.com/SMcBeeS/vela.git
+cd vela
+```
+
+Open [`index.html`](index.html) in a modern browser with the file tree intact. All assets are bundled, so the app runs offline without installing packages or building anything.
+
+Saved titles, progress, and profile preferences stay in the current browser under `vela.demo.1` in `localStorage`. The live demo and a local copy have separate histories. If storage is unavailable, changes last for the current session.
+
+## Project layout
+
+| File | Purpose |
+| --- | --- |
+| [`index.html`](index.html) | Page shell, navigation, and dialogs |
+| [`styles.css`](styles.css) | Layout, responsive breakpoints, and reduced motion |
+| [`catalog.js`](catalog.js) | Sample titles, seasons, asset paths, and curated rows |
+| [`app.js`](app.js) | Hash routing, search, local state, and player controls |
+| [`icons.js`](icons.js) | Inline SVG paths for interface icons |
+| [`assets/`](assets/) | Posters, backdrops, logos, font, and third-party notices |
+
+Vercel serves the repository root using the **Other** preset. Merges to `main` automatically update the live demo.
 
 ## Artwork and credits
 
-Title artwork is sourced from [The Movie Database](https://www.themoviedb.org/) for this local UI prototype. This product is not endorsed or certified by TMDB. Artwork and trademarks belong to their respective owners. Review permissions or substitute your own licensed media before public distribution.
+[Artwork notes](ARTWORK.md) include the catalog sources and the image generation prompt for the Dune banner. Catalog artwork comes from [The Movie Database](https://www.themoviedb.org/). This project is not endorsed or certified by TMDB. Artwork and trademarks belong to their respective owners. Review permissions or substitute licensed artwork before public distribution.
 
-[DM Sans](https://fonts.google.com/specimen/DM+Sans) and [Lucide](https://lucide.dev/) license files are in the assets folder. [Artwork notes](ARTWORK.md) list the source pages and the built-in image generation prompt for the feature banner.
+- [DM Sans](https://fonts.google.com/specimen/DM+Sans) · [SIL Open Font License](assets/OFL.txt)
+- [Lucide](https://lucide.dev/) · [Icon license notices](assets/LUCIDE-LICENSE.txt)
 
