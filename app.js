@@ -68,8 +68,12 @@ function saveState() {
 }
 
 const state = loadState();
+state.savedTitles ??= {};
+registerTitles(Object.values(state.savedTitles));
+const previewIds = new Set(titles.map(title => title.id));
 let slide = 0;
 let route;
+let navigation = 0;
 let genre = '';
 let sort = 'featured';
 let playing = null;
@@ -131,7 +135,13 @@ function showToast(message) {
 }
 
 function meta(title) {
-  return `<div class="metadata"><strong>${icon('Star', 17)}${title.rating.toFixed(1)}</strong><i></i>${title.year}<i></i>${formatLength(title)}<i></i><span>${title.genres}</span><b>${title.age}</b></div>`;
+  const fields = [
+    title.rating ? `<strong>${icon('Star', 17)}${title.rating.toFixed(1)}</strong>` : '',
+    title.year && escapeHtml(title.year),
+    title.minutes || title.seasons.length ? formatLength(title) : '',
+    title.genres && `<span>${escapeHtml(title.genres)}</span>`,
+  ];
+  return `<div class="metadata">${fields.filter(Boolean).join('<i></i>')}${title.age ? `<b>${escapeHtml(title.age)}</b>` : ''}</div>`;
 }
 
 function listLabel(id) {
@@ -141,7 +151,7 @@ function listLabel(id) {
 function actions(title, full = false) {
   const started = findProgress(title.id);
   return `<div class="actions">
-    <button class="primary" data-do="watch" data-id="${title.id}">${icon('Play', 19)}${started ? 'Resume' : 'Watch Now'}</button>
+    ${previewIds.has(title.id) ? `<button class="primary" data-do="watch" data-id="${title.id}">${icon('Play', 19)}${started ? 'Resume' : 'Watch Now'}</button>` : ''}
     <button class="secondary" data-do="save" data-id="${title.id}" aria-pressed="${state.list.includes(title.id)}">${listLabel(title.id)}</button>
     ${full ? '' : iconButton('detail', 'More information', 'Info', 'info', title.id, 24)}
   </div>`;
@@ -202,12 +212,22 @@ function progressCard(progress) {
   </article>`;
 }
 
+function artwork(src) {
+  return escapeHtml(src || 'assets/vela.svg');
+}
+
+document.addEventListener('error', event => {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.src.startsWith('https://image.tmdb.org/'))
+    img.src = 'assets/vela.svg';
+}, true);
+
 function posterCard(id) {
   const title = catalog[id];
   return `<article class="tile">
-    <button data-do="detail" data-id="${id}" aria-label="${title.name}">
-      <span class="poster"><img loading="lazy" src="${title.poster}" alt=""></span>
-      <strong>${title.name}</strong><small>${title.year} <em>•</em> ${title.type}</small>
+    <button data-do="detail" data-id="${id}" aria-label="${escapeHtml(title.name)}">
+      <span class="poster"><img loading="lazy" src="${artwork(title.poster)}" alt=""></span>
+      <strong>${escapeHtml(title.name)}</strong><small>${title.year ? escapeHtml(title.year) + ' <em>•</em> ' : ''}${escapeHtml(title.type)}</small>
     </button>
   </article>`;
 }
@@ -254,13 +274,13 @@ const normalizeSearch = (s) =>
 function collectionIds(page) {
   switch (page) {
     case 'list':
-      return state.list;
+      return state.list.filter(id => Object.hasOwn(catalog, id));
     case 'search':
       return titles.map((title) => title.id);
     case 'all-continue':
       return []; // History cards use the full progress records.
     case 'all-trending':
-      return trending;
+      return shelves.trending[1];
     default:
       return shelves[page][1];
   }
@@ -271,14 +291,19 @@ function renderCollection() {
   const isHistory = route === 'all-continue';
   const label = pageTitles[route];
   const items = collectionIds(route);
-  const genres = [...new Set(items.flatMap((id) => catalog[id].genres.split(', ')))].sort();
+  let matches = [];
+  let searchStatus = '';
+  const genres = new Set(items.flatMap(id => catalog[id].genres.split(', ')));
+  function genreOptions() {
+    return [...genres].filter(Boolean).sort().map(g => `<option>${escapeHtml(g)}</option>`).join('');
+  }
   main.innerHTML = `<section class="page">
     <div class="page-top">${iconButton('home', 'Back to home', 'ArrowLeft', 'round')}<h1>${label}</h1></div>
     ${search ? `<label class="searchbox">${icon('Search', 25)}<input aria-label="Search titles or genres" placeholder="Search titles or genres" type="search" autocomplete="off"></label>` : ''}
     ${
       items.length
         ? `<div class="filters"><h2 id="results"></h2>
-      <select id="genre" aria-label="Filter by genre"><option value="">All genres</option>${genres.map((g) => `<option>${g}</option>`).join('')}</select>
+      <select id="genre" aria-label="Filter by genre"><option value="">All genres</option>${genreOptions()}</select>
       <select id="sort" aria-label="Sort titles"><option value="featured">${route === 'list' ? 'Recently saved' : 'Featured'}</option><option value="rating">Top rated</option><option value="year">Newest</option><option value="name">A–Z</option></select></div>`
         : ''
     }
@@ -302,15 +327,14 @@ function renderCollection() {
     genre = $('#genre').value;
     sort = $('#sort').value;
     const query = normalizeSearch(input?.value || '');
-    const filtered = items
+    const filtered = [...items, ...matches]
       .map((id) => catalog[id])
-      .filter(
-        (title) =>
-          (!genre || title.genres.includes(genre)) &&
-          normalizeSearch([title.name, title.genres, title.type, title.year].join(' ')).includes(
-            query
-          )
-      );
+      .filter(title => {
+        if (genre && !title.genres.split(', ').includes(genre)) return false;
+        if (!query || matches.includes(title.id)) return true;
+        const fields = [title.name, title.genres, title.type, title.year];
+        return normalizeSearch(fields.join(' ')).includes(query);
+      });
     // Preserve the curated order unless the user chooses a sort.
     if (sort !== 'featured')
       filtered.sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : b[sort] - a[sort]));
@@ -320,13 +344,34 @@ function renderCollection() {
         : filtered.length + (filtered.length === 1 ? ' title' : ' titles');
     $('#grid').innerHTML =
       filtered.map((title) => posterCard(title.id)).join('') ||
-      emptyState('No titles found', 'Try another title or choose a different genre.', 'Search');
+      emptyState(searchStatus || 'No titles found', 'Try another title or choose a different genre.', 'Search');
   }
-  $('#genre').value = genres.includes(genre) ? genre : '';
+  $('#genre').value = genres.has(genre) ? genre : '';
   $('#sort').value = sort;
   $('#genre').onchange = $('#sort').onchange = renderResults;
   if (input) {
-    input.oninput = renderResults;
+    let timer;
+    input.maxLength = 200;
+    input.oninput = () => {
+      clearTimeout(timer);
+      matches = [];
+      const q = input.value.trim();
+      searchStatus = q ? 'Searching…' : '';
+      renderResults();
+      if (!q) return;
+      timer = setTimeout(async () => {
+        if (!input.isConnected) return;
+        const results = await requestCatalog('search', { q });
+        if (!input.isConnected || input.value.trim() !== q) return;
+        searchStatus = results ? '' : 'No demo titles found';
+        matches = registerTitles(results || []);
+        for (const id of matches)
+          catalog[id].genres.split(', ').forEach(g => genres.add(g));
+        $('#genre').innerHTML = '<option value="">All genres</option>' + genreOptions();
+        $('#genre').value = genre;
+        renderResults();
+      }, 300);
+    };
     input.focus();
   }
   renderResults();
@@ -365,6 +410,10 @@ function menuItem(action, id, symbol, text) {
 function toggleMyList(id) {
   const remove = state.list.includes(id);
   state.list = remove ? state.list.filter((x) => x !== id) : [id, ...state.list];
+  if (isRemote(id)) {
+    if (remove) delete state.savedTitles[id];
+    else state.savedTitles[id] = catalog[id];
+  }
   saveState();
   if (route === 'list') renderCollection();
   $$(`.actions [data-do="save"][data-id="${id}"]`).forEach((b) => {
@@ -391,18 +440,45 @@ function showProfileEditor() {
   details.showModal();
 }
 
-function showDetails(id) {
+async function showDetails(id) {
+  renderDetails(id);
+  if (!isRemote(id)) return;
+  const body = $('.detail-body', details);
+  const title = await requestCatalog('details', { id });
+  if (!details.open || !body.isConnected) return;
+  if (!title) {
+    body.insertAdjacentHTML('beforeend', '<p>Additional details unavailable.</p>');
+    return;
+  }
+  catalog[id] = title;
+  if (state.list.includes(id)) {
+    state.savedTitles[id] = title;
+    saveState();
+  }
+  renderDetails(id, true);
+}
+
+function renderDetails(id, loaded = false) {
   const title = catalog[id],
     current = findProgress(id);
-  details.innerHTML = `<div class="detail-art"><img src="${title.wide}" alt=""></div>
+  const remote = isRemote(id);
+  const numbers = remote ? title.seasonNumbers : title.seasons.map((_, i) => i + 1);
+  const episodes = numbers.length && (!remote || loaded);
+  const episodeContainer = remote
+    ? '<div id="episode-list" class="episode-list" aria-live="polite"></div>'
+    : '<div id="episode-grid"></div>';
+  details.innerHTML = `<div class="detail-art"><img src="${artwork(title.wide || title.poster)}" alt=""></div>
     ${iconButton('close', 'Close details', 'X', 'close')}
-    <div class="detail-body"><h2>${title.name}</h2>${meta(title)}${actions(title, true)}<p>${title.description}</p>
-    ${current ? `<div class="resume-label">${title.seasons.length ? episodeLabel(current) + ' · ' : ''}${formatDuration(Math.ceil(title.minutes - current.time / 60))} left <button data-do="restart" data-id="${id}">Start over</button></div>` : ''}
-    ${title.seasons.length ? `<div class="episodes"><h3>Episodes</h3><select aria-label="Season" id="season">${title.seasons.map((_, i) => `<option value="${i + 1}">Season ${i + 1}</option>`).join('')}</select></div><div id="episode-grid"></div>` : ''}</div>`;
-  if (title.seasons.length) {
+    <div class="detail-body">
+    ${remote ? `<img class="detail-poster" src="${artwork(title.poster)}" alt="">` : ''}
+    <h2>${escapeHtml(title.name)}</h2>${meta(title)}${actions(title, true)}<p>${escapeHtml(title.description || 'No synopsis available.')}</p>
+    ${current && !remote ? `<div class="resume-label">${title.seasons.length ? episodeLabel(current) + ' · ' : ''}${formatDuration(Math.ceil(title.minutes - current.time / 60))} left <button data-do="restart" data-id="${id}">Start over</button></div>` : ''}
+    ${episodes ? `<div class="episodes"><h3>Episodes</h3><select aria-label="Season" id="season">${numbers.map(n => `<option value="${Number(n)}">${n ? 'Season ' + Number(n) : 'Specials'}</option>`).join('')}</select></div>${episodeContainer}` : ''}</div>`;
+  if (episodes) {
     const picker = $('#season');
-    picker.value = current?.s || 1;
+    picker.value = current?.s || numbers.find(n => n > 0) || 0;
     picker.onchange = () => {
+      if (remote) return loadEpisodes(id, picker, $('#episode-list'));
       const s = Number(picker.value);
       $('#episode-grid').innerHTML = Array.from(
         { length: title.seasons[s - 1] },
@@ -412,7 +488,7 @@ function showDetails(id) {
     };
     picker.onchange();
   }
-  details.showModal();
+  if (!details.open) details.showModal();
   details.scrollTop = 0;
 }
 
@@ -454,6 +530,7 @@ function seek(time) {
 }
 
 function openPlayer(id, s, e, restart = false) {
+  if (!previewIds.has(id)) return;
   const title = catalog[id];
   const progress = findProgress(id);
   s = s || progress?.s || 1;
@@ -521,6 +598,15 @@ function renderRoute() {
   renderHeader();
   route === 'home' ? renderHome() : renderCollection();
   document.title = 'Vela — ' + pageTitles[route];
+
+  const keyToLoad = route === 'all-trending' ? 'trending' : route;
+  const keys = route === 'home' ? Object.keys(shelves) : Object.hasOwn(shelves, keyToLoad) ? [keyToLoad] : [];
+  const visit = ++navigation;
+  Promise.all(keys.map(loadShelf)).then(results => {
+    if (visit !== navigation || !results.some(Boolean)) return;
+    if (route === 'home') renderHome();
+    else renderCollection();
+  });
 }
 
 function go(page) {

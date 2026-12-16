@@ -1452,3 +1452,39 @@ input[type='range'] {
     scroll-behavior: auto !important;
   }
 }
+
+footer {
+  padding: 20px 5% 90px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+footer img {
+  display: inline-block;
+  width: 90px;
+  vertical-align: middle;
+  margin-right: 10px;
+}
+.detail-poster {
+  float: right;
+  width: 20%;
+  aspect-ratio: 2/3;
+  border-radius: 8px;
+  margin: 0 0 12px 14px;
+}
+.detail-body .metadata {
+  flex-wrap: wrap;
+}
+.detail-body h2, .episode-list {
+  overflow-wrap: anywhere;
+}
+.episodes {
+  clear: both;
+}
+.episode-list article {
+  padding: 12px 0;
+}
+.episode-list article p {
+  margin: 5px 0;
+  font-size: 14px;
+}

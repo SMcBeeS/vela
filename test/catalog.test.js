@@ -1,0 +1,158 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { JSDOM } = require('jsdom');
+const handler = require('../api/tmdb');
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const key = 'vela.demo.1';
+const movie = {
+  media_type: 'movie', id: 42, title: 'North <Lights>', release_date: '2024-05-04',
+  genre_ids: [18], vote_average: 7.6, poster_path: '/abc.jpg', backdrop_path: '/xyz.jpg',
+};
+const tv = { media_type: 'tv', id: 42, name: 'Northern Sky', genre_ids: [35], first_air_date: '2018-01-01' };
+
+async function api(query) {
+  const res = {
+    code: 200,
+    status(code) { this.code = code; return this; },
+    setHeader() {},
+    json(data) { return { status: this.code, ok: this.code === 200, json: async () => data }; },
+  };
+  return handler({ method: 'GET', query }, res);
+}
+
+function mockProvider(t) {
+  process.env.TMDB_READ_ACCESS_TOKEN = 'test-only';
+  return t.mock.method(global, 'fetch', async (url, options) => {
+    const { pathname, searchParams } = new URL(url);
+    assert.equal(options.headers.Authorization, 'Bearer test-only');
+    assert.equal(searchParams.get('language'), 'en-US');
+    const data = {
+      '/3/trending/all/week': { results: [movie, tv] },
+      '/3/discover/movie': { results: [movie] },
+      '/3/discover/tv': { results: [tv] },
+      '/3/search/multi': { results: searchParams.get('query') === 'North' ?
+        [movie, tv, { id: 3, media_type: 'person' }] : [] },
+      '/3/movie/42': { ...movie, runtime: 95, overview: 'Movie synopsis' },
+      '/3/tv/42': { ...tv, seasons: [0, 1, 3].map(season_number => ({ season_number, episode_count: 1 })) },
+      '/3/tv/42/season/1': { episodes: [{ episode_number: 1, name: 'Pilot' }] },
+      '/3/tv/42/season/3': { episodes: [{ episode_number: 7, name: 'Return', overview: 'Welcome back' }] },
+    }[pathname];
+    return { ok: !!data, json: async () => data };
+  });
+}
+
+// Run the page scripts in their actual order with browser requests routed to the function.
+async function page(t, hash, saved) {
+  const { window } = new JSDOM(fs.readFileSync('index.html', 'utf8'), {
+    url: 'https://vela.test/#' + hash, runScripts: 'outside-only',
+  });
+  t.after(() => window.close());
+  window.scrollTo = () => {};
+  window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  window.HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return;
+    this.open = false;
+    this.dispatchEvent(new window.Event('close'));
+  };
+  window.fetch = path => api(Object.fromEntries(new URL(path, window.location.href).searchParams));
+  if (saved) window.localStorage.setItem(key, saved);
+  window.eval([...window.document.scripts].map(script =>
+    fs.readFileSync(script.getAttribute('src'), 'utf8')).join('\n'));
+  await wait(15);
+  const $ = selector => window.document.querySelector(selector);
+  $.save = () => window.localStorage.getItem(key);
+  return $;
+}
+
+test('no credentials and upstream failures preserve previews and legacy progress', async t => {
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  const fetch = t.mock.method(global, 'fetch', async () => { throw Error('private'); });
+  assert.equal((await api({ view: 'movies' })).status, 503);
+  const legacy = JSON.stringify({
+    name: 'Alex', avatar: 'jjk', list: ['shogun'], history: [{ id: 'shogun', s: 1, e: 5, time: 123 }],
+  });
+  const $ = await page(t, 'home', legacy);
+  assert.ok($('[data-do="detail"][data-id="last"]'));
+  assert.equal(fetch.mock.callCount(), 0);
+  $('.still[data-id="shogun"]').click();
+  assert.equal($('#timeline').value, '123');
+  $('[data-do="skip"]').click();
+  $('[data-do="exit"]').click();
+  process.env.TMDB_READ_ACCESS_TOKEN = 'test-only';
+  const failed = await api({ view: 'movies' });
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { error: 'Catalog unavailable' });
+  const home = await page(t, 'home', $.save());
+  home('.still[data-id="shogun"]').click();
+  assert.equal(home('#timeline').value, '133');
+  const list = await page(t, 'list', $.save());
+  list('.tile button').click();
+  assert.equal(list('#details [data-do="watch"]').textContent, 'Resume');
+  list('#details [data-do="watch"]').click();
+  assert.equal(list('#timeline').value, '133');
+  assert.match(list('#viewer').textContent, /Season 1 · Episode 5/);
+  const movies = await page(t, 'movies');
+  assert.ok(movies('[data-id="inception"]'));
+});
+
+test('home, discover and parameter validation', async t => {
+  const fetch = mockProvider(t);
+  for (const query of [{view:'details', id:'movie:1/credits'}, {view:'season', id:'movie:1', season:'1'}, {view:'videos'}])
+    assert.equal((await api(query)).status, 400);
+  assert.equal(fetch.mock.callCount(), 0);
+  const $ = await page(t, 'home');
+  assert.ok($('[data-id="movie:42"]'));
+  assert.ok($('[data-id="tv:42"]'));
+  assert.ok($('[data-id="dune"]'));
+  const movies = await page(t, 'movies');
+  assert.ok(movies('[data-id="movie:42"]'));
+  const shows = await page(t, 'tv');
+  assert.ok(shows('[data-id="tv:42"]'));
+});
+
+test('mixed search, filtering, metadata-only details, seasons and saved snapshots', async t => {
+  mockProvider(t);
+  const $ = await page(t, 'search');
+  const input = $('.searchbox input');
+  input.value = 'North';
+  input.oninput();
+  await wait(350);
+  assert.equal($('#results').textContent, '2 titles');
+  $('#genre').value = 'Drama';
+  $('#genre').onchange();
+  assert.equal($('#results').textContent, '1 title');
+  $('[data-id="movie:42"]').click();
+  await wait(10);
+  assert.equal($('#details h2').textContent, movie.title);
+  assert.match($('#details').textContent, /Movie synopsis/);
+  assert.match($('#details .metadata').textContent, /7.6.*2024.*1h 35m/);
+  assert.match($('.detail-art img').src, /xyz.jpg$/);
+  assert.match($('.detail-poster').src, /abc.jpg$/);
+  assert.equal($('#details [data-do="watch"]'), null);
+  $('#details [data-do="save"]').click();
+  $('#details .close').click();
+  $('#genre').value = '';
+  $('#genre').onchange();
+  $('[data-id="tv:42"]').click();
+  await wait(10);
+  assert.match($('.detail-poster').src, /vela.svg$/);
+  assert.match($('#episode-list').textContent, /Pilot/);
+  assert.equal($('#details [data-do="watch"], #details [data-do="episode"]'), null);
+  $('#season').value = '3';
+  await $('#season').onchange();
+  assert.match($('#episode-list').textContent, /Episode 7 · Return.*Welcome back/s);
+  $('#details [data-do="save"]').click();
+  $('#details .close').click();
+  input.value = 'zzzzzz';
+  input.oninput();
+  await wait(350);
+  assert.match($('#grid').textContent, /No titles found/);
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  const list = await page(t, 'list', $.save());
+  assert.ok(list('[data-id="movie:42"]'));
+  list('[data-id="tv:42"]').click();
+  await wait(10);
+  assert.match(list('#details').textContent, /Additional details unavailable/);
+  assert.equal(list('#details [data-do="watch"]'), null);
+});
