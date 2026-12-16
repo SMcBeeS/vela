@@ -1386,3 +1386,73 @@ header .searchbox input { font-size: 14px; color: white; min-width: 0; letter-sp
     #details.pointer-motion[open] { transform: scale(.985); }
   }
 }
+
+/* Stremio providers and catalog browsing */
+.addons, .sources { overflow-wrap: anywhere; }
+.install-addon, .providers article, .stream-row {
+  background: #1b1c1f;
+  border: 1px solid #ffffff10;
+  border-radius: 18px;
+  padding: 22px;
+}
+.addons label, .providers strong { font-size: 16px; font-weight: 700; }
+.addons p, .providers small, .streams, .feed-content[role=status] {
+  font-size: 14px;
+  color: var(--muted);
+}
+.addons p, .install-addon output:not(:empty) { margin-top: 10px; }
+.install-addon output { display: block; font-size: 14px; }
+.install-addon > div, .providers article, .feed-heading, .feed-extra, .stream-row, .stream-bar {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.install-addon > div { margin-top: 12px; }
+.addons input {
+  min-width: 0;
+  flex: 1;
+  background: var(--bg);
+  color: white;
+  padding: 13px 16px;
+  border: 1px solid #ffffff21;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.addons input:focus { outline-color: var(--red); }
+.providers, .addon-browse { margin-top: 34px; }
+.providers article { margin-top: 12px; }
+.providers article > div, .stream-bar strong { flex: 1; min-width: 0; }
+.providers article p { margin-top: 5px; text-transform: capitalize; }
+.remove-addon { color: #ff7e7a; font-size: 14px; padding: 12px; }
+.remove-addon:hover { color: white; }
+.feed-heading, .stream-row { justify-content: space-between; }
+.feed-heading, .feed-extra { flex-wrap: wrap; margin-bottom: 20px; }
+.feed-extra:empty { display: none; }
+.feed-extra { align-items: end; }
+.feed-extra label { display: grid; gap: 6px; max-width: 100%; text-transform: capitalize; }
+.addons select, .video-picker select { max-width: 100%; min-width: 0; }
+.addons .grid { color: white; font-size: 16px; }
+.sources { margin-top: 24px; padding-top: 20px; border-top: 1px solid #ffffff18; clear: both; }
+.video-picker:not(:empty), .streams > div, .stream-row { margin-top: 14px; }
+.stream-row { padding: 14px; background: #24252a; font-weight: 600; color: white; white-space: pre-line; }
+.stream-row small { font-size: 13px; color: var(--muted); text-align: right; }
+.stream-row .primary { min-width: 80px; height: 40px; }
+#viewer.native-player[open] { display: flex; flex-direction: column; }
+.native-player video { width: 100%; min-height: 0; flex: 1; object-fit: contain; }
+.stream-bar { padding: 12px var(--gutter); background: #101112; }
+.stream-bar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-bar select { max-width: 46%; }
+.stream-message:not(:empty) { padding: 16px; text-align: center; }
+@media (max-width: 640px) {
+  .install-addon, .providers article { padding: 16px; }
+  .install-addon > div, .providers article { flex-wrap: wrap; gap: 10px; }
+  .install-addon > div input, .providers article > div { flex-basis: 100%; }
+  .install-addon .primary, .feed-heading select { width: 100%; }
+  .stream-bar { gap: 8px; padding: 10px; }
+  .stream-row { flex-wrap: wrap; }
+  .stream-row small { text-align: left; }
+}
+
+.torrent-choice { margin: auto; width: min(640px, 92%); padding: 24px; overflow: auto; }
+.torrent-choice button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.torrent-choice button:is(:hover, :focus-visible) { background: #393a40; }

@@ -11,8 +11,9 @@ const categories = {
   tv: 'TV Shows',
   anime: 'Anime',
   list: 'My List',
+  addons: 'Add-ons',
 };
-const navIcons = { home: 'House', movies: 'Clapperboard', tv: 'Tv', anime: 'Cat', list: 'Bookmark' };
+const navIcons = { home: 'House', movies: 'Clapperboard', tv: 'Tv', anime: 'Cat', list: 'Bookmark', addons: 'Puzzle' };
 const searchInput = $('.searchbox input');
 // The navigation is a subset of the routes that can be opened via a URL hash.
 const pageTitles = {
@@ -72,6 +73,7 @@ function saveState() {
 const state = loadState();
 state.savedTitles ??= {};
 registerTitles(Object.values(state.savedTitles));
+restoreAddons();
 const previewIds = new Set(titles.map(title => title.id));
 let slide = 0;
 let route;
@@ -83,7 +85,7 @@ let menuTrigger;
 let toastTimer;
 
 // Keep saved records intact when their preview is no longer bundled.
-const visibleHistory = () => state.history.filter(item => previewIds.has(item.id));
+const visibleHistory = () => state.history.filter(item => previewIds.has(item.id) || catalog[item.id]?.addon);
 const findProgress = (id) => state.history.find((x) => x.id === id);
 
 // Display helpers
@@ -210,27 +212,32 @@ function changeSlide(index) {
 
 function progressCard(progress) {
   const title = catalog[progress.id],
-    remainingMinutes = Math.ceil(title.minutes - progress.time / 60);
+    isEpisode = title.addon ? progress.s != null && progress.e != null : title.seasons.length,
+    duration = progress.duration || title.minutes * 60,
+    remainingMinutes = Math.ceil((duration - progress.time) / 60);
   return `<article class="watch-card">
-    <button class="still" data-do="watch" data-id="${title.id}" aria-label="Resume ${title.name}">
-      <img class="${title.id}" src="${title.wide}" alt="">
+    <button class="still" data-do="${title.addon ? 'detail' : 'watch'}" data-id="${title.id}" aria-label="Resume ${escapeHtml(title.name)}">
+      <img class="${title.id}" src="${artwork(title, true)}" alt="">
       <span class="watch-caption">
         <span class="mini-play">${icon('Play', 15)}</span>
-        <span class="watch-text"><strong>${title.name}</strong><small>${title.seasons.length ? episodeLabel(progress) + ' <em>•</em> ' : ''}${formatDuration(remainingMinutes)} left</small></span>
+        <span class="watch-text"><strong>${escapeHtml(title.name)}</strong><small>${isEpisode ? episodeLabel(progress) + ' <em>•</em> ' : ''}${formatDuration(remainingMinutes)} left</small></span>
       </span>
-      <span class="track"><span style="width:${(100 * progress.time) / (title.minutes * 60)}%"></span></span>
+      <span class="track"><span style="width:${(100 * progress.time) / duration}%"></span></span>
     </button>
     ${iconButton('options', title.name + ' options', 'Ellipsis', 'options', title.id, 20)}
   </article>`;
 }
 
-function artwork(src) {
+function artwork(title, landscape = false) {
+  if (title.addon && !state.addons.some(a => a.id === title.addon && a.enabled))
+    return 'assets/vela.svg';
+  const src = landscape ? title.wide || title.poster : title.poster;
   return escapeHtml(src || 'assets/vela.svg');
 }
 
 document.addEventListener('error', event => {
   const img = event.target;
-  if (img instanceof HTMLImageElement && img.src.startsWith('https://image.tmdb.org/'))
+  if (img instanceof HTMLImageElement && img.src.startsWith('https://') && img.getAttribute('src') !== 'assets/vela.svg')
     img.src = 'assets/vela.svg';
 }, true);
 
@@ -238,8 +245,8 @@ function posterCard(id) {
   const title = catalog[id];
   return `<article class="tile">
     <button data-do="detail" data-id="${id}" aria-label="${escapeHtml(title.name)}">
-      <span class="poster"><img loading="lazy" src="${artwork(title.poster)}" alt=""></span>
-      <strong>${escapeHtml(title.name)}</strong><small>${title.year ? escapeHtml(title.year) + ' <em>•</em> ' : ''}${escapeHtml(title.type)}</small>
+      <span class="poster"><img loading="lazy" src="${artwork(title)}" alt=""></span>
+      <strong>${escapeHtml(title.name)}</strong><small>${title.year ? escapeHtml(title.year) + ' <em>•</em> ' : ''}${escapeHtml(title.type)}${title.addon ? ' · ' + escapeHtml(title.source) : ''}</small>
     </button>
   </article>`;
 }
@@ -473,6 +480,7 @@ function menuItem(action, id, symbol, text) {
 function toggleMyList(id) {
   const remove = state.list.includes(id);
   state.list = remove ? state.list.filter((x) => x !== id) : [id, ...state.list];
+  if (catalog[id].addon) rememberAddonTitle(id);
   if (isRemote(id)) {
     if (remove) delete state.savedTitles[id];
     else state.savedTitles[id] = catalog[id];
@@ -504,6 +512,7 @@ function showProfileEditor() {
 }
 
 async function showDetails(id) {
+  if (catalog[id].addon) return showAddonDetails(catalog[id]);
   renderDetails(id);
   if (!isRemote(id)) return;
   const body = $('.detail-body', details);
@@ -526,16 +535,16 @@ function renderDetails(id, loaded = false) {
     ? document.activeElement.dataset.do : null;
   const title = catalog[id],
     current = findProgress(id);
-  const remote = isRemote(id);
-  const numbers = remote ? title.seasonNumbers : title.seasons.map((_, i) => i + 1);
+  const remote = isRemote(id) || !!title.addon;
+  const numbers = remote ? title.seasonNumbers || [] : title.seasons.map((_, i) => i + 1);
   const episodes = numbers.length && (!remote || loaded);
   const episodeContainer = remote
     ? '<div id="episode-list" class="episode-list" aria-live="polite"></div>'
     : '<div id="episode-grid"></div>';
-  details.innerHTML = `<div class="detail-art"><img src="${artwork(title.wide || title.poster)}" alt=""></div>
+  details.innerHTML = `<div class="detail-art"><img src="${artwork(title, true)}" alt=""></div>
     ${iconButton('close', 'Close details', 'X', 'close')}
     <div class="detail-body">
-    ${remote ? `<img class="detail-poster" src="${artwork(title.poster)}" alt="">` : ''}
+    ${remote ? `<img class="detail-poster" src="${artwork(title)}" alt="">` : ''}
     <h2>${escapeHtml(title.name)}</h2>${meta(title)}${actions(title, true)}<p>${escapeHtml(title.description || 'No synopsis available.')}</p>
     ${current && !remote ? `<div class="resume-label">${title.seasons.length ? episodeLabel(current) + ' · ' : ''}${formatDuration(Math.ceil(title.minutes - current.time / 60))} left <button data-do="restart" data-id="${id}">Start over</button></div>` : ''}
     ${episodes ? `<div class="episodes"><h3>Episodes</h3><select aria-label="Season" id="season">${numbers.map(n => `<option value="${Number(n)}">${n ? 'Season ' + Number(n) : 'Specials'}</option>`).join('')}</select></div>${episodeContainer}` : ''}</div>`;
@@ -646,6 +655,7 @@ setInterval(() => {
 setInterval(saveProgress, 5000);
 window.addEventListener('pagehide', saveProgress);
 viewer.onclose = () => {
+  stopStream?.();
   if (document.fullscreenElement) document.exitFullscreen();
   saveProgress();
   playing = null;
@@ -667,7 +677,9 @@ function renderRoute() {
   document.body.classList.remove('drawer');
   const visit = ++navigation;
   renderHeader();
-  route === 'home' ? renderHome() : renderCollection();
+  if (route === 'addons') renderAddons();
+  else if (route === 'home') renderHome();
+  else renderCollection();
   document.title = 'Vela — ' + pageTitles[route];
 
   const keyToLoad = route === 'all-trending' ? 'trending' : route;
@@ -736,6 +748,7 @@ function handleAction(button) {
       break;
     case 'remove':
       state.history = state.history.filter((x) => x.id !== id);
+      if (catalog[id].addon) rememberAddonTitle(id);
       saveState();
       route === 'home' ? renderHome() : renderCollection();
       showToast('Removed from Continue Watching');
@@ -840,7 +853,7 @@ document.addEventListener('click', (ev) => {
   }
 });
 document.addEventListener('fullscreenchange', () => {
-  if (viewer.open)
+  if (viewer.open && playing)
     $('[data-do="fullscreen"]', viewer).innerHTML = icon(
       document.fullscreenElement ? 'Minimize' : 'Maximize'
     );

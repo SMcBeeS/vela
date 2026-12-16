@@ -163,7 +163,8 @@ test('Vela sidebar, original features and My List survive navigation and reload'
   assert.equal($('title').textContent, 'Vela — Home');
   assert.equal($('link[rel=icon]').getAttribute('href'), 'assets/vela.svg');
   assert.equal($('.brand').textContent, 'Vela');
-  assert.equal($('nav').children.length, 5);
+  assert.equal($('nav').children.length, 6);
+  assert.ok($('nav a[href="#addons"]'));
   assert.ok($('.banner.dune'));
   assert.ok($('.still[data-id="jjk"]'));
   $('.copy [data-do="save"]').click();
@@ -203,4 +204,63 @@ test('keyboard search keeps its focused result when TMDB finishes', async t => {
   keydown('Enter');
   assert.equal($('#details').open, true);
   assert.equal($('#details h2').textContent, movie.title);
+});
+
+test('installed catalogs use exact cross-provider IDs and treat remote text as text', async t => {
+  const $ = await page(t, 'addons');
+  const win = $('main').ownerDocument.defaultView;
+  const calls = [];
+  const manifest = {
+    id: 'test.library', name: '<img onerror="bad">', version: '1.0.0',
+    types: ['series'], resources: ['catalog', 'meta'], catalogs: [{ id: 'shelf', type: 'series' }],
+  };
+  const item = { id: 'show:42', type: 'series', name: 'A <script> title', poster: 'javascript:bad' };
+  const responses = {
+    'https://streams.test/manifest.json': {
+      ...manifest, id: 'test.video', name: 'Test video', catalogs: [],
+      resources: [{ name: 'stream', types: ['series'], idPrefixes: ['episode:'] }],
+    },
+    'https://library.test/manifest.json': manifest,
+    'https://library.test/catalog/series/shelf.json': { metas: [item] },
+    'https://library.test/meta/series/show:42.json': { meta: { ...item,
+      videos: [{ id: 'episode:abc/xyz', season: 4, episode: 7, title: 'Pilot' }] } },
+    'https://streams.test/stream/series/episode:abc%2Fxyz.json': {
+      streams: [{ infoHash: 'abc' }, { url: 'https://example.org/video.mp4', name: '<svg onload="bad">' }],
+    },
+  };
+  win.fetch = async url => {
+    calls.push(url);
+    return { ok: !!responses[url], json: async () => responses[url] };
+  };
+  for (const name of ['streams', 'library']) {
+    $('#manifest').value = 'stremio://' + name + '.test/manifest.json';
+    $('.install-addon button').click();
+    await wait(15);
+  }
+  assert.equal($('.providers img'), null);
+  assert.equal($('.tile img').getAttribute('src'), 'assets/vela.svg');
+  $('.tile button').click();
+  await wait(20);
+  assert.deepEqual(calls, Object.keys(responses));
+  assert.equal($('#details h2').textContent, item.name);
+  assert.equal($('.streams svg'), null);
+  assert.match($('.streams').textContent, /Torrent/);
+  assert.equal($('.streams button').textContent, 'Play');
+  assert.equal($('#details [data-do="watch"]'), null);
+  $('#details [data-do="save"]').click();
+  $('#details .close').click();
+  const saved = JSON.parse($.save());
+  assert.equal(saved.addons.length, 2);
+  assert.ok(!$.save().includes('video.mp4'));
+  const list = await page(t, 'list', $.save());
+  assert.equal(list('.tile strong').textContent, item.name);
+  $('.providers .secondary').click();
+  await wait(15);
+  $('.tile button').click();
+  await wait(20);
+  assert.match($('.streams').textContent, /No matching/);
+  $('#details .close').click();
+  $('.remove-addon').click();
+  $('.remove-addon').click();
+  assert.equal(JSON.parse($.save()).addons.length, 0);
 });

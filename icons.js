@@ -1,5 +1,6 @@
 // Lucide icons · see assets/LUCIDE-LICENSE.txt
 const paths = {
+  Puzzle: '<path d="M9 4H4v6a3 3 0 1 0 0 6v5h6a3 3 0 1 1 6 0h5v-6a3 3 0 1 0 0-6V4h-6a3 3 0 1 0-6 0Z"/>',
   "Search": "<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>",
   "Bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>",
   "ChevronDown": "<path d=\"m6 9 6 6 6-6\"/>",
