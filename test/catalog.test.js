@@ -156,3 +156,20 @@ test('mixed search, filtering, metadata-only details, seasons and saved snapshot
   assert.match(list('#details').textContent, /Additional details unavailable/);
   assert.equal(list('#details [data-do="watch"]'), null);
 });
+
+test('Vela sidebar, original features and My List survive navigation and reload', async t => {
+  delete process.env.TMDB_READ_ACCESS_TOKEN;
+  const $ = await page(t, 'home');
+  assert.equal($('title').textContent, 'Vela — Home');
+  assert.equal($('link[rel=icon]').getAttribute('href'), 'assets/vela.svg');
+  assert.equal($('.brand').textContent, 'Vela');
+  assert.equal($('nav').children.length, 5);
+  assert.ok($('.banner.dune'));
+  assert.ok($('.still[data-id="jjk"]'));
+  $('.copy [data-do="save"]').click();
+  $('.dots [data-id="1"]').click();
+  assert.ok($('.banner.arcane'));
+  const list = await page(t, 'list', $.save());
+  assert.equal(list('title').textContent, 'Vela — My List');
+  assert.ok(list('.tile [data-id="dune"]'));
+});

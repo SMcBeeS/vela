@@ -12,6 +12,8 @@ const categories = {
   anime: 'Anime',
   list: 'My List',
 };
+const navIcons = { home: 'House', movies: 'Clapperboard', tv: 'Tv', anime: 'Cat', list: 'Bookmark' };
+const searchInput = $('.searchbox input');
 // The navigation is a subset of the routes that can be opened via a URL hash.
 const pageTitles = {
   ...categories,
@@ -80,6 +82,8 @@ let playing = null;
 let menuTrigger;
 let toastTimer;
 
+// Keep saved records intact when their preview is no longer bundled.
+const visibleHistory = () => state.history.filter(item => previewIds.has(item.id));
 const findProgress = (id) => state.history.find((x) => x.id === id);
 
 // Display helpers
@@ -110,15 +114,21 @@ function avatar(id) {
 }
 
 function renderHeader() {
-  $('nav').innerHTML = Object.entries(categories)
-    .map(
-      ([key, name]) => `<a href="#${key}" ${route === key ? 'aria-current="page"' : ''}>${name}</a>`
-    )
-    .join('');
+  $('nav').innerHTML = Object.entries(categories).map(([key, name]) =>
+    `<a href="#${key}" aria-label="${name}" ${route === key ? 'aria-current="page"' : ''}>
+      ${icon(navIcons[key], 24)}<span>${name}</span></a>`
+  ).join('');
+  $('.account').innerHTML = `<button data-do="profile" aria-label="Profile options">${avatar(state.avatar)}
+    <span><strong>${escapeHtml(state.name)}</strong><small>Local profile</small></span></button>`;
+  $('.menu-toggle').innerHTML = iconButton('menu', 'Toggle navigation', 'Menu');
   $('.tools').innerHTML =
-    iconButton('search', 'Search', 'Search', '', '', 24) +
-    iconButton('notifications', 'Notifications', 'Bell', state.seen ? '' : 'unread') +
-    `<button class="profile" data-do="profile" aria-label="Profile options">${avatar(state.avatar)}${icon('ChevronDown', 16)}</button>`;
+    iconButton('notifications', 'Notifications', 'Bell', state.seen ? '' : 'unread', '', 20);
+  $('.searchbox span').innerHTML = icon('Search', 16);
+  if (route !== 'search') {
+    searchInput.blur();
+    searchInput.value = '';
+    searchInput.oninput = null;
+  }
   updateHeaderBackground();
 }
 
@@ -169,13 +179,15 @@ function titleArt(title) {
 
 function hero() {
   const title = catalog[featured[slide]];
-  return `<section class="hero ${title.id}" aria-label="Featured titles">
-    <img class="hero-art" src="${title.wide}" alt="" fetchpriority="high">
-    <div class="copy">
-      <h1>${titleArt(title)}</h1>
-      ${meta(title)}
-      <p>${title.description}</p>
-      ${actions(title)}
+  return `<section class="hero" aria-label="Featured titles">
+    <div class="banner ${title.id}">
+      <img class="hero-art" src="${title.wide}" alt="" fetchpriority="high">
+      <div class="copy">
+        <h1><button data-do="detail" aria-label="${title.name}" data-id="${title.id}">${titleArt(title)}</button></h1>
+        <p>${title.description}</p>
+        ${meta(title)}
+        ${actions(title)}
+      </div>
     </div>
     <div class="slides">
       ${iconButton('prev', 'Previous feature', 'ChevronLeft', 'round')}
@@ -234,7 +246,7 @@ function posterCard(id) {
 
 function shelf(key) {
   const isHistory = key === 'continue',
-    [title, items] = isHistory ? [pageTitles['all-continue'], state.history] : shelves[key];
+    [title, items] = isHistory ? [pageTitles['all-continue'], visibleHistory()] : shelves[key];
   if (!items.length) return '';
   return `<section class="shelf">
     <div class="shelf-heading"><h2>${title}</h2><a href="#${Object.hasOwn(categories, key) ? key : 'all-' + key}">View all ${icon('ChevronRight', 17)}</a></div>
@@ -299,7 +311,6 @@ function renderCollection() {
   }
   main.innerHTML = `<section class="page">
     <div class="page-top">${iconButton('home', 'Back to home', 'ArrowLeft', 'round')}<h1>${label}</h1></div>
-    ${search ? `<label class="searchbox">${icon('Search', 25)}<input aria-label="Search titles or genres" placeholder="Search titles or genres" type="search" autocomplete="off"></label>` : ''}
     ${
       items.length
         ? `<div class="filters"><h2 id="results"></h2>
@@ -310,7 +321,7 @@ function renderCollection() {
     <div id="grid" class="grid ${isHistory ? 'watching' : ''}"></div></section>`;
   if (isHistory) {
     $('#grid').innerHTML =
-      state.history.map(progressCard).join('') ||
+      visibleHistory().map(progressCard).join('') ||
       emptyState('You’re all caught up', 'Titles you start will appear here.', 'Clock3');
     return;
   }
@@ -322,7 +333,7 @@ function renderCollection() {
     );
     return;
   }
-  const input = $('.searchbox input');
+  const input = search ? searchInput : null;
   function renderResults() {
     genre = $('#genre').value;
     sort = $('#sort').value;
@@ -359,10 +370,11 @@ function renderCollection() {
       searchStatus = q ? 'Searching…' : '';
       renderResults();
       if (!q) return;
+      const visit = navigation;
       timer = setTimeout(async () => {
-        if (!input.isConnected) return;
+        if (visit !== navigation) return;
         const results = await requestCatalog('search', { q });
-        if (!input.isConnected || input.value.trim() !== q) return;
+        if (visit !== navigation || input.value.trim() !== q) return;
         searchStatus = results ? '' : 'No demo titles found';
         matches = registerTitles(results || []);
         for (const id of matches)
@@ -373,6 +385,7 @@ function renderCollection() {
       }, 300);
     };
     input.focus();
+    if (input.value) input.oninput();
   }
   renderResults();
 }
@@ -595,13 +608,14 @@ function renderRoute() {
   details.close();
   closePopup();
   window.scrollTo(0, 0);
+  document.body.classList.remove('drawer');
+  const visit = ++navigation;
   renderHeader();
   route === 'home' ? renderHome() : renderCollection();
   document.title = 'Vela — ' + pageTitles[route];
 
   const keyToLoad = route === 'all-trending' ? 'trending' : route;
   const keys = route === 'home' ? Object.keys(shelves) : Object.hasOwn(shelves, keyToLoad) ? [keyToLoad] : [];
-  const visit = ++navigation;
   Promise.all(keys.map(loadShelf)).then(results => {
     if (visit !== navigation || !results.some(Boolean)) return;
     if (route === 'home') renderHome();
@@ -619,6 +633,9 @@ function handleAction(button) {
   const { do: action, id, s, e } = button.dataset;
   if (!['notifications', 'profile', 'options'].includes(action)) closePopup();
   switch (action) {
+    case 'menu':
+      document.body.classList.toggle('drawer');
+      break;
     case 'home':
     case 'search':
       go(action);
@@ -760,11 +777,12 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('fullscreenchange', () => {
   if (viewer.open)
-    $('[data-do="fullscreen"]').innerHTML = icon(
+    $('[data-do="fullscreen"]', viewer).innerHTML = icon(
       document.fullscreenElement ? 'Minimize' : 'Maximize'
     );
 });
 document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') document.body.classList.remove('drawer');
   if (ev.key === 'Escape' && menuTrigger) {
     menuTrigger.focus();
     closePopup();
@@ -772,6 +790,12 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.target.matches('input, select')) {
     if (ev.key === 'Escape' && route === 'search' && !details.open) go('home');
+    return;
+  }
+  if (ev.target.closest('.dots') && ['ArrowLeft', 'ArrowRight'].includes(ev.key)) {
+    ev.preventDefault();
+    changeSlide(slide + (ev.key === 'ArrowRight' ? 1 : -1));
+    $('.dots [aria-pressed="true"]').focus({ preventScroll: true });
     return;
   }
   if (playing && [' ', 'ArrowLeft', 'ArrowRight'].includes(ev.key)) {
@@ -817,6 +841,13 @@ window.addEventListener(
 window.addEventListener('resize', () => {
   closePopup();
   $$('.strip').forEach((r) => r.onscroll());
+});
+searchInput.addEventListener('focus', () => {
+  if (route !== 'search') go('search');
+});
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('aside, [data-do="menu"]') || ev.target.closest('nav a'))
+    document.body.classList.remove('drawer');
 });
 window.addEventListener('hashchange', renderRoute);
 renderRoute();
