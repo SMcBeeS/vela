@@ -304,7 +304,8 @@ function renderCollection() {
   const label = pageTitles[route];
   const items = collectionIds(route);
   let matches = [];
-  let searchStatus = '';
+  let searching = false;
+  let demoOnly = false;
   const genres = new Set(items.flatMap(id => catalog[id].genres.split(', ')));
   function genreOptions() {
     return [...genres].filter(Boolean).sort().map(g => `<option>${escapeHtml(g)}</option>`).join('');
@@ -313,7 +314,7 @@ function renderCollection() {
     <div class="page-top">${iconButton('home', 'Back to home', 'ArrowLeft', 'round')}<h1>${label}</h1></div>
     ${
       items.length
-        ? `<div class="filters"><h2 id="results"></h2>
+        ? `<div class="filters"><h2 id="results" ${search ? 'role="status" aria-atomic="true"' : ''}></h2>
       <select id="genre" aria-label="Filter by genre"><option value="">All genres</option>${genreOptions()}</select>
       <select id="sort" aria-label="Sort titles"><option value="featured">${route === 'list' ? 'Recently saved' : 'Featured'}</option><option value="rating">Top rated</option><option value="year">Newest</option><option value="name">A–Z</option></select></div>`
         : ''
@@ -334,7 +335,7 @@ function renderCollection() {
     return;
   }
   const input = search ? searchInput : null;
-  function renderResults() {
+  function renderResults(preserveCards = false) {
     genre = $('#genre').value;
     sort = $('#sort').value;
     const query = normalizeSearch(input?.value || '');
@@ -349,45 +350,94 @@ function renderCollection() {
     // Preserve the curated order unless the user chooses a sort.
     if (sort !== 'featured')
       filtered.sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : b[sort] - a[sort]));
-    $('#results').textContent =
-      search && !query && !genre
-        ? 'Explore all'
-        : filtered.length + (filtered.length === 1 ? ' title' : ' titles');
-    $('#grid').innerHTML =
-      filtered.map((title) => posterCard(title.id)).join('') ||
-      emptyState(searchStatus || 'No titles found', 'Try another title or choose a different genre.', 'Search');
+    const count = filtered.length + (filtered.length === 1 ? ' title' : ' titles');
+    let summary = search && !query && !genre ? 'Explore all' : count;
+    if (searching) summary = filtered.length ? count + ' · Searching…' : 'Searching…';
+    if (demoOnly) summary = count + ' · Demo only';
+    $('#results').textContent = summary;
+    const grid = $('#grid');
+    grid.setAttribute('aria-busy', String(searching));
+    if (!filtered.length) {
+      grid.innerHTML = searching ? '' : emptyState(
+        demoOnly ? 'No demo titles found' : 'No titles found',
+        'Try another title or choose a different genre.', 'Search'
+      );
+      return;
+    }
+
+    if (!preserveCards || !$('.tile', grid)) {
+      grid.innerHTML = filtered.map(title => posterCard(title.id)).join('');
+      return;
+    }
+    // TMDB only adds matches. Keep local cards connected so focus survives
+    // the response, even when a card is the return target of an open dialog.
+    filtered.forEach((title, index) => {
+      const card = grid.children[index];
+      if (!card) grid.insertAdjacentHTML('beforeend', posterCard(title.id));
+      else if ($('button', card).dataset.id !== title.id)
+        card.insertAdjacentHTML('beforebegin', posterCard(title.id));
+    });
   }
   $('#genre').value = genres.has(genre) ? genre : '';
   $('#sort').value = sort;
-  $('#genre').onchange = $('#sort').onchange = renderResults;
+  $('#genre').onchange = $('#sort').onchange = () => renderResults();
   if (input) {
     let timer;
+    let revision = 0;
     input.maxLength = 200;
     input.oninput = () => {
       clearTimeout(timer);
       matches = [];
       const q = input.value.trim();
-      searchStatus = q ? 'Searching…' : '';
+      const request = ++revision;
+      searching = !!q;
+      demoOnly = false;
       renderResults();
       if (!q) return;
       const visit = navigation;
       timer = setTimeout(async () => {
         if (visit !== navigation) return;
         const results = await requestCatalog('search', { q });
-        if (visit !== navigation || input.value.trim() !== q) return;
-        searchStatus = results ? '' : 'No demo titles found';
+        if (visit !== navigation || request !== revision) return;
+        searching = false;
+        demoOnly = !results;
         matches = registerTitles(results || []);
         for (const id of matches)
           catalog[id].genres.split(', ').forEach(g => genres.add(g));
         $('#genre').innerHTML = '<option value="">All genres</option>' + genreOptions();
         $('#genre').value = genre;
-        renderResults();
+        renderResults(true);
       }, 300);
     };
+    $('#grid').onkeydown = navigateResults;
     input.focus();
     if (input.value) input.oninput();
   }
   renderResults();
+}
+
+function navigateResults(event) {
+  if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+  const grid = $('#grid');
+  const buttons = $$('.tile button', grid);
+  if (event.target === searchInput) {
+    if (!buttons.length || !['ArrowDown', 'Enter'].includes(event.key)) return;
+    event.preventDefault();
+    buttons[0].focus();
+    if (event.key === 'Enter') buttons[0].click();
+    return;
+  }
+  const index = buttons.indexOf(event.target);
+  if (index < 0) return;
+  const columns = Number(getComputedStyle(grid).getPropertyValue('--cols')) || 1;
+  const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns };
+  if (event.key === 'Escape' || (event.key === 'ArrowUp' && index < columns)) {
+    event.preventDefault();
+    searchInput.focus();
+  } else if (Object.hasOwn(steps, event.key)) {
+    event.preventDefault();
+    buttons[index + steps[event.key]]?.focus();
+  }
 }
 
 // Menus and dialogs
@@ -472,6 +522,8 @@ async function showDetails(id) {
 }
 
 function renderDetails(id, loaded = false) {
+  const focusedAction = loaded && details.contains(document.activeElement)
+    ? document.activeElement.dataset.do : null;
   const title = catalog[id],
     current = findProgress(id);
   const remote = isRemote(id);
@@ -501,8 +553,12 @@ function renderDetails(id, loaded = false) {
     };
     picker.onchange();
   }
-  if (!details.open) details.showModal();
-  details.scrollTop = 0;
+  if (!details.open) {
+    details.showModal();
+    details.scrollTop = 0;
+  } else if (focusedAction) {
+    $(`[data-do="${focusedAction}"]`, details)?.focus({ preventScroll: true });
+  }
 }
 
 // Playback is a local UI simulation. No media or account services are contacted.
@@ -762,6 +818,14 @@ function handleAction(button) {
 }
 document.addEventListener('click', (ev) => {
   const b = ev.target.closest('button[data-do]');
+  // Only pointer-triggered title dialogs use motion. Escape and keyboard clicks are instant.
+  if (b?.dataset.do === 'detail' || details.contains(b) || ev.target === details) {
+    const titleAction = b?.dataset.do === 'detail' ||
+      (!$('.edit', details) && (b?.dataset.do === 'close' || ev.target === details));
+    details.classList.toggle('pointer-motion', titleAction && ev.detail > 0);
+  } else if (b?.dataset.do === 'edit') {
+    details.classList.remove('pointer-motion');
+  }
   if (b) handleAction(b);
   else if (!popup.contains(ev.target)) closePopup();
   if (ev.target === details) {
@@ -782,14 +846,24 @@ document.addEventListener('fullscreenchange', () => {
     );
 });
 document.addEventListener('keydown', (ev) => {
+  if (details.open) details.classList.remove('pointer-motion');
   if (ev.key === 'Escape') document.body.classList.remove('drawer');
   if (ev.key === 'Escape' && menuTrigger) {
     menuTrigger.focus();
     closePopup();
     return;
   }
+  if (ev.target === searchInput && route === 'search' && !ev.isComposing) {
+    navigateResults(ev);
+    if (ev.key === 'Escape' && searchInput.value) {
+      ev.preventDefault();
+      searchInput.value = '';
+      searchInput.oninput();
+      return;
+    }
+  }
   if (ev.target.matches('input, select')) {
-    if (ev.key === 'Escape' && route === 'search' && !details.open) go('home');
+    if (ev.key === 'Escape' && !ev.isComposing && route === 'search' && !details.open) go('home');
     return;
   }
   if (ev.target.closest('.dots') && ['ArrowLeft', 'ArrowRight'].includes(ev.key)) {
@@ -810,7 +884,8 @@ document.addEventListener('keydown', (ev) => {
   }
   if (!details.open && !viewer.open && ev.key === '/' && !ev.ctrlKey) {
     ev.preventDefault();
-    go('search');
+    if (route === 'search') searchInput.focus();
+    else go('search');
   }
 });
 let startX;

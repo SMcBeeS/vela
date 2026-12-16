@@ -173,3 +173,34 @@ test('Vela sidebar, original features and My List survive navigation and reload'
   assert.equal(list('title').textContent, 'Vela — My List');
   assert.ok(list('.tile [data-id="dune"]'));
 });
+
+test('keyboard search keeps its focused result when TMDB finishes', async t => {
+  mockProvider(t);
+  const $ = await page(t, 'search');
+  const input = $('.searchbox input');
+  const doc = input.ownerDocument;
+  const keydown = key => doc.activeElement.dispatchEvent(
+    new doc.defaultView.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+  );
+  input.value = 'Dune';
+  input.oninput();
+  assert.match($('#results').textContent, /Searching/);
+  assert.equal($('#grid').getAttribute('aria-busy'), 'true');
+  keydown('ArrowDown');
+  const card = $('#grid [data-id="dune"]');
+  assert.equal(doc.activeElement, card);
+  await wait(350);
+  assert.equal(doc.activeElement, card);
+  assert.equal($('#grid').getAttribute('aria-busy'), 'false');
+  keydown('ArrowUp');
+  assert.equal(doc.activeElement, input);
+  keydown('Escape');
+  assert.equal(input.value, '');
+  input.value = 'North';
+  input.oninput();
+  assert.equal($('#grid .empty'), null);
+  await wait(350);
+  keydown('Enter');
+  assert.equal($('#details').open, true);
+  assert.equal($('#details h2').textContent, movie.title);
+});
